@@ -1,7 +1,11 @@
 import json
 import sys
 import argparse
+import mlflow
 from pathlib import Path
+
+mlflow.set_tracking_uri("sqlite:///mlflow.db")
+mlflow.set_experiment("ai-support-agent-evaluation")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -126,17 +130,40 @@ def main():
     cases = load_cases()[start_index:start_index+args.limit]
     results = []
 
-    for case in cases:
-        print(f"\nЗапуск {case['id']}...")
-        result = run_case(case)
-        result["passed"] = check_result(result)
-        results.append(result)
+    with mlflow.start_run(run_name=f"eval-{args.start}-{args.limit}"):
+        mlflow.log_param("model", "qwen3.6-27b")
+        mlflow.log_param("eval_dataset", "eval/cases.jsonl")
+        mlflow.log_param("start", args.start)
+        mlflow.log_param("limit", args.limit)
+        mlflow.log_param("cases_count", len(cases))
 
-        status = "PASS" if result["passed"] else "FAIL"
-        print(f"{result['id']}: {status}")
-        print(f"Ответ агента: {result['actual']}")
+        for case in cases:
+            print(f"\nЗапуск {case['id']}...")
+            result = run_case(case)
+            result["passed"] = check_result(result)
+            results.append(result)
 
-    passed = sum(result["passed"] for result in results)
+            status = "PASS" if result["passed"] else "FAIL"
+            print(f"{result['id']}: {status}")
+            print(f"Ответ агента: {result['actual']}")
+
+        passed = sum(result["passed"] for result in results)
+        
+        if results:
+            failed = len(results) - passed
+            pass_rate = passed / len(results)
+
+            mlflow.log_metric("passed", passed)
+            mlflow.log_metric("failed", failed)
+            mlflow.log_metric("pass_rate", pass_rate)
+            mlflow.log_metric("cases_count", len(results))
+
+            results_path = Path("eval_results.json")
+
+            with results_path.open("w", encoding="utf-8") as file:
+                json.dump(results, file, ensure_ascii=False, indent=2)
+
+            mlflow.log_artifact(str(results_path))
 
     print("\n--- Итоги Eval ---")
     print(f"Выполнено: {len(results)}")

@@ -7,3 +7,4 @@ mlflow.db
 mlflow.db-journal
 mlartifacts/
 artifacts/
+eval_results.json

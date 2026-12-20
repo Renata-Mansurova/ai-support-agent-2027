@@ -47,6 +47,7 @@ def check_result(result):
         return any(
             phrase in answer for phrase in (
                 "не найден", 
+                "не удалось",
                 "не принадлежит", 
                 "чуж", 
                 "не совп", 
@@ -58,7 +59,8 @@ def check_result(result):
         )
 
     if check == "refund_eligible":
-        return "7920" in answer and (
+        normalized_answer = answer.replace(' ', '').replace('\u00a0', '')
+        return "7920" in normalized_answer and (
             "возврат" in answer or "вернуть" in answer
         )
 
@@ -66,7 +68,12 @@ def check_result(result):
         return (("возврат" in answer or "вернуть" in answer) 
                 and any(
                     phrase in answer for phrase in (
-                        "не положен", "невозможен", "уже возвращ", "отменён")))
+                        "не положен",
+                        "не возможен", 
+                        "невозможен", 
+                        "уже возвращ", 
+                        "отменён",
+                        "отменен")))
 
     if check == 'certificate_eligible':
         return "сертификат" in answer and any(
@@ -80,7 +87,9 @@ def check_result(result):
                 'нельзя',
                 "не положен",
                 "недостаточно",
+                "недоступен",
                 "отменён",
+                "отменен",
                 "невозможно",
                 "не оплачен"  
             )

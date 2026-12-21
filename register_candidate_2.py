@@ -27,6 +27,7 @@ def register_candidate_2():
     candidate_runs = [
         run for run in runs
         if run.data.params.get("agent_version") == "candidate_2"
+        and run.data.params.get("eval_dataset") == "eval/cases.jsonl"
     ]
 
     if not candidate_runs:

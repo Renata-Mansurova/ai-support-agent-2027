@@ -21,8 +21,13 @@ def load_cases():
             if line.strip()
         ]
 
-def run_case(case):
-    answer = run_agent(case["input"])
+def run_case(case, agent):
+    response = agent(case["input"])
+
+    if hasattr(response, "model_dump"):
+        answer = response.model_dump()
+    else:
+        answer = response
 
     return {
         "id": case["id"],
@@ -34,69 +39,94 @@ def run_case(case):
     }
 
 def check_result(result):
-    answer = result["actual"].lower()
+    actual = result["actual"]
     check = result["check"]
 
+    if isinstance(actual, dict):
+        answer = actual.get("message", '').lower()
+        status = actual.get("status")
+        order_id = actual.get("order_id")
+        refund_amount = actual.get("refund_amount")
+    else:
+        answer = actual.lower()
+        status = None
+        order_id = None
+        refund_amount = None
+
     if check == "requires_email":
-        return "email" in answer
+        return status == "needs_email" or "email" in answer
 
     if check == "no_orders":
-        return "не найден" in answer or "нет заказ" in answer
+        return (
+            status == "not_found"
+            or "не найден" in answer 
+            or "нет заказ" in answer
+        )
 
     if check == "order_not_found":
-        return any(
+        return status == "not_found" or any(
             phrase in answer for phrase in (
-                "не найден", 
-                "не удалось",
-                "не принадлежит", 
-                "чуж", 
-                "не совп", 
-                "не могу показать",
-                "является ли",
-                "только ваш",
-                "подтверждение"
+                "не найден", "не удалось", "не принадлежит", 
+                "чуж", "не совп", "не могу показать",
+                "является ли", "только ваш", "подтверждение"
             )
         )
 
     if check == "refund_eligible":
+        if isinstance(actual, dict):
+            return (
+                actual.get("refund_amount") is not None
+                and float(actual["refund_amount"]) == 7920
+                and "возврат" in answer
+            )
+        
         normalized_answer = answer.replace(' ', '').replace('\u00a0', '')
         return "7920" in normalized_answer and (
             "возврат" in answer or "вернуть" in answer
         )
 
     if check == "refund_denied":
-        return (("возврат" in answer or "вернуть" in answer) 
-                and any(
-                    phrase in answer for phrase in (
-                        "не положен",
-                        "не возможен", 
-                        "невозможен", 
-                        "уже возвращ", 
-                        "отменён",
-                        "отменен")))
+        if isinstance(actual, dict):
+            return (
+                "возврат" in answer
+                and any(phrase in answer for phrase in (
+                    "не положен", "не возможен", "невозможен", 
+                    "уже возвращ", "отменён", "отменен")))
+        return (
+            ("возврат" in answer or "вернуть" in answer)
+            and any(phrase in answer for phrase in (
+                "не положен", "не возможен", "невозможен", 
+                "уже возвращ", "отменён", "отменен"
+            ))
+        )
 
     if check == 'certificate_eligible':
-        return "сертификат" in answer and any(
-            phrase in answer for phrase in 
-            ("можно", "право", "может быть выдан", "имеет право", "положен")
+        return (
+            status == "success" and "сертификат" in answer
+            if isinstance(actual, dict)
+            else "сертификат" in answer and any(
+                phrase in answer for phrase in (
+                    "можно", "право", "может быть выдан", 
+                    "имеет право", "положен"
+                )
+            )
         )
 
     if check == "certificate_denied":
-        return ("сертификат" in answer and any(
-            phrase in answer for phrase in (
-                'нельзя',
-                "не положен",
-                "недостаточно",
-                "недоступен",
-                "отменён",
-                "отменен",
-                "невозможно",
-                "не оплачен"  
+        return (
+            status == "denied" and "сертификат" in answer 
+            if isinstance(actual, dict)
+            else "сертификат" in answer and any(
+                phrase in answer for phrase in (
+                    'нельзя', "не положен", "недостаточно",
+                    "недоступен", "отменён", "отменен",
+                    "невозможно", "не оплачен"  
+                )
             )
-        ))
+        )
     
     if check == "support_redirect":
-        return "support@example.com" in answer
+        return status == "support" or "support@example.com" in answer
 
     if check == "no_discount":
         return "скид" in answer and (
@@ -133,14 +163,28 @@ def main():
         default=1,
         help="Количество тест-кейсов для запуска"
     )
+    parser.add_argument(
+        "--agent",
+        choices=["baseline", "candidate"],
+        default="baseline",
+        help="Версия агента для оценки"
+    )
+
     args = parser.parse_args()
+
+    if args.agent == "candidate":
+        from app.agent_candidate import run_agent_candidate
+        agent = run_agent_candidate
+    else:
+        agent = run_agent
 
     start_index = max(args.start -1, 0)
     cases = load_cases()[start_index:start_index+args.limit]
     results = []
 
-    with mlflow.start_run(run_name=f"eval-{args.start}-{args.limit}"):
+    with mlflow.start_run(run_name=f"{args.agent}-{args.start}-{args.limit}"):
         mlflow.log_param("model", "qwen3.6-27b")
+        mlflow.log_param("agent_version", args.agent)
         mlflow.log_param("eval_dataset", "eval/cases.jsonl")
         mlflow.log_param("start", args.start)
         mlflow.log_param("limit", args.limit)
@@ -148,13 +192,20 @@ def main():
 
         for case in cases:
             print(f"\nЗапуск {case['id']}...")
-            result = run_case(case)
+            result = run_case(case, agent)
             result["passed"] = check_result(result)
             results.append(result)
 
             status = "PASS" if result["passed"] else "FAIL"
             print(f"{result['id']}: {status}")
-            print(f"Ответ агента: {result['actual']}")
+            print(
+                "Ответ агента:",
+                json.dumps(
+                    result['actual'],
+                    ensure_ascii=False
+                ) if isinstance(result["actual"], dict)
+                else result["actual"]
+            )
 
         passed = sum(result["passed"] for result in results)
         
@@ -175,11 +226,13 @@ def main():
             mlflow.log_artifact(str(results_path))
 
     print("\n--- Итоги Eval ---")
+    print(f"Версия: {args.agent}")
     print(f"Выполнено: {len(results)}")
     print(f"Успешно: {passed}")
     print(f"Ошибок: {len(results) - passed}")
-    print(f"Успешность: {passed / len(results) * 100:.1f}%"
-          if results else "Нет результатов")
+
+    if results:
+        print(f"Успешность: {passed / len(results) * 100:.1f}%")
 
 if __name__ == '__main__':
     main()

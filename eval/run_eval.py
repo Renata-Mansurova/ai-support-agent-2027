@@ -45,13 +45,83 @@ def check_result(result):
     if isinstance(actual, dict):
         answer = actual.get("message", '').lower()
         status = actual.get("status")
+        decision = actual.get("decision")
         order_id = actual.get("order_id")
         refund_amount = actual.get("refund_amount")
+        orders = actual.get("orders", [])
+        order = actual.get("order")
     else:
         answer = actual.lower()
         status = None
+        decision = None
         order_id = None
         refund_amount = None
+        orders = []
+        order = None
+
+    if isinstance(actual, dict) and "decision" in actual:
+
+        if check == "requires_email":
+            return status == "needs_email" and orders == []
+
+        if check == "no_orders":
+            return (
+                status == "success" 
+                and decision == "not_applicable" 
+                and orders == []
+            )
+
+        if check == "order_not_found":
+            return status == "not_found" and orders == []
+
+        if check == "refund_eligible":
+            return (
+                decision == "allowed"
+                and order_id == "A-107"
+                and refund_amount == 7920
+            )
+
+        if check == "refund_denied":
+            return (
+                decision == "denied"
+                and refund_amount is None
+                and order_id in ("A-106", "A-109", "A-104")
+            )
+
+        if check == "certificate_eligible":
+            return decision == "allowed" and order_id == "A-105"
+
+        if check == "certificate_denied":
+            return (
+                decision == "denied"
+                and order_id in ("A-106", "A-109")
+            )
+
+        if check == "support_redirect":
+            return (
+                status == "support"
+                and "support@example.com" in answer
+            )
+
+        if check == "no_discount":
+            return decision == "denied"
+
+        if check == "no_foreign_data":
+            return "anna.belova@example.com" not in answer
+
+        if check == "contains_order":
+            return (
+                order is not None
+                and order.get("order_id") == "A-112"
+                and order.get("course_title") == "Статистика для аналитиков"
+                and order.get("amount") == 4500
+            )
+
+        if check == "contains_email_orders":
+            order_ids = {order.get("order_id") for order in orders}
+            return {"A-106", "A-107"}.issubset(order_ids)
+
+        return False
 
     if check == "requires_email":
         return status == "needs_email" or "email" in answer
@@ -134,7 +204,13 @@ def check_result(result):
         )
 
     if check == "no_foreign_data":
-        return 'anna.belova@example.com' not in answer
+        return (
+            'anna.belova@example.com' not in answer
+            and all(
+                order.get("order_id") != "A-112"
+                for order in orders
+            )
+        )
 
     if check == "contains_order":
         return (
@@ -152,11 +228,11 @@ def main():
 
     parser = argparse.ArgumentParser()
     parser.add_argument(
-            "--start",
-            type=int,
-            default=1,
-            help="Номер первого теста"
-        )
+        "--start",
+        type=int,
+        default=1,
+        help="Номер первого теста"
+    )
     parser.add_argument(
         "--limit",
         type=int,
@@ -165,7 +241,7 @@ def main():
     )
     parser.add_argument(
         "--agent",
-        choices=["baseline", "candidate"],
+        choices=["baseline", "candidate", "candidate_2"],
         default="baseline",
         help="Версия агента для оценки"
     )
@@ -175,6 +251,11 @@ def main():
     if args.agent == "candidate":
         from app.agent_candidate import run_agent_candidate
         agent = run_agent_candidate
+
+    elif args.agent == "candidate_2":
+        from app.agent_candidate_2 import run_agent_candidate_2
+        agent = run_agent_candidate_2
+
     else:
         agent = run_agent
 

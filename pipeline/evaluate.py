@@ -5,7 +5,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 def evaluate():
-    for agent in ("baseline", "candidate"):
+    for agent in ("baseline", "candidate", "candidate_2"):
         print(f"\nОценка агента: {agent}")
 
         command = [
@@ -22,7 +22,7 @@ def evaluate():
             check=True
         )
 
-    print("\nОценка обеих версий завершена")
+    print("\nОценка версий завершена")
 
 if __name__ == "__main__":
     evaluate()

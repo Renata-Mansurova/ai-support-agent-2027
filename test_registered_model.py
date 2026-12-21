@@ -1,7 +1,7 @@
 import mlflow.pyfunc
 import pandas as pd
 
-MODEL_URI = "models:/ai-support-agent-candidate/3"
+MODEL_URI = "models:/ai-support-agent-candidate/4"
 
 print("Загружаем зарегистрированную модель...")
 model = mlflow.pyfunc.load_model(MODEL_URI)

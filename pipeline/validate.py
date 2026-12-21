@@ -22,7 +22,10 @@ def validate():
 
     runs = client.search_runs(
         experiment_ids=[experiment.experiment_id],
-        filter_string="params.agent_version = 'candidate_2'",
+        filter_string=(
+            "params.agent_version = 'candidate_2'"
+            "AND params.eval_dataset = 'eval/cases.jsonl'"
+        ),
         order_by=["attributes.start_time DESC"],
         max_results=100
     )

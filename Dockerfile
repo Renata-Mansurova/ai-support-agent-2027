@@ -10,6 +10,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 COPY data ./data
+COPY pipeline ./pipeline
+COPY eval ./eval
+COPY register_candidate_2.py .
 
 EXPOSE 8000
 

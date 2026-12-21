@@ -8,3 +8,4 @@ mlflow.db-journal
 mlartifacts/
 artifacts/
 eval_results.json
+.pytest_cache/
